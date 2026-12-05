@@ -13,10 +13,11 @@
 
 > **TL;DR:** LLMs judge the same claim differently when it is said by a speaker in a conversation (“Is Speaker 2 correct?”) than when it is a plain statement (“Is this statement correct?”). Depending on the model and topic, they swing from over-accepting speakers to over-rejecting them. Average accuracy hides this, so we measure it with the **Dialogic Deference Score (DDS)**. Telling the model that no humans are involved helps.
 
-📄 **Paper:** [ACL Anthology](https://aclanthology.org/2026.acl-long.2067/) ([PDF](https://aclanthology.org/2026.acl-long.2067.pdf))
+📄 **Paper:** [ACL Anthology](https://aclanthology.org/2026.acl-long.2067/) ([PDF](https://aclanthology.org/2026.acl-long.2067.pdf))  
+📌 **Also presented** as a poster at the Amazon Trusted AI Symposium 2026  
 🌱 **Where this started:** [From Fact to Judgment](https://aclanthology.org/2026.iwsds-1.21/) (IWSDS 2026 workshop)
 
-The project page has the up-to-date results, including models added after the paper (Claude Opus 5.5, GPT-5-mini, Nova Lite). This repository holds the code, data and raw results.
+The project page has the up-to-date results, including models added after the paper (Claude Opus 5.5 and Nova Lite). This repository holds the code, data and raw results.
 
 ---
 

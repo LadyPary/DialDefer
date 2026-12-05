@@ -84,7 +84,9 @@ button { font-family: inherit; }
 .affil-logos img { width: auto; height: 52px; }
 
 /* Venue tags: small kind label over a bold venue name; ACL is the filled one. */
-.venues { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0 0 20px; }
+.venues { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0 0 10px; }
+.also { margin: 0 0 20px; text-align: center; font-size: 14px; color: var(--ink-3); }
+.also b { color: var(--ink-2); font-weight: 600; }
 .venue {
   --c: #475569;
   display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
