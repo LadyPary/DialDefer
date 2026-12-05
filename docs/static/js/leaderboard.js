@@ -75,10 +75,10 @@
     var a = { width: size, height: size, viewBox: "0 0 24 24", "class": "logo", "aria-hidden": "true" };
     Object.keys(attrs || {}).forEach(function (k) { a[k] = attrs[k]; });
     var e = svg("svg", a);
-    e.appendChild(svg("path", { d: d, fill: "currentColor" }));
+    e.appendChild(svg("path", { d: d, fill: (window.DD_LOGO_COLORS || {})[org] || "currentColor" }));
     return e;
   }
-  function visibleCols() { return COLS.filter(function (c) { return !c.allOnly || state.domain === "all"; }); }
+  function visibleCols() { return COLS; }
   function sortedRows() {
     var col = COLS.filter(function (c) { return c.key === state.sortKey; })[0] || COLS[0];
     var dom = state.domain;
@@ -87,113 +87,71 @@
     });
   }
 
-  // ---------- domain chips ----------
-  function renderChips() {
-    var box = document.getElementById("lb-chips");
-    box.textContent = "";
-    [{ key: "all", label: "All domains (avg)" }].concat(DOMAINS).forEach(function (d) {
-      var b = el("button", { "class": "chip" + (state.domain === d.key ? " active" : ""), type: "button" }, d.label);
-      b.addEventListener("click", function () { setDomain(d.key); });
-      box.appendChild(b);
-    });
-  }
-  function setDomain(key) {
-    state.domain = key;
-    if (key !== "all" && state.sortKey === "absdds") { state.sortKey = "dds"; state.sortDir = 1; }
-    renderAll();
-  }
-
-  // ---------- vertical bar chart (HalluHard-style) ----------
+  // ---------- horizontal ranking ----------
   function niceStep(range) {
     var raw = range / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / mag;
     return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
   }
+  var IDEAL = 2; // half-width of the green band around 0, in pp (a visual guide, not a threshold)
   function renderChart() {
     var host = document.getElementById("lb-chart");
-    var rows = sortedRows();
-    var dom = state.domain;
+    var rows = sortedRows(), dom = state.domain;
     var vals = rows.map(function (m) { return m.domains[dom].dds; });
-
-    var boxW = Math.max(300, host.clientWidth - 8);
-    var isMobile = window.innerWidth <= 640;
-    var margin = { top: 60, right: 12, bottom: isMobile ? 112 : 78, left: isMobile ? 46 : 60 };
-    var plotH = isMobile ? 230 : 290;
-
-    var lo = Math.min(0, Math.min.apply(null, vals)), hi = Math.max(0, Math.max.apply(null, vals));
-    var step = niceStep(Math.max(hi - lo, 20));
-    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
-    if (hi === 0) hi = step;
-    var y = function (v) { return plotH - (v - lo) / (hi - lo) * plotH; };
-
-    var minSlot = isMobile ? 62 : 96;
-    var maxSlot = 150;
-    var avail = boxW - margin.left - margin.right;
-    var slot = Math.max(minSlot, Math.min(maxSlot, avail / rows.length));
-    var barW = Math.min(64, slot * 0.58);
-    var contentW = slot * rows.length;
-    var W = Math.max(boxW, contentW + margin.left + margin.right);
-    var offsetX = margin.left + Math.max(0, (W - margin.left - margin.right - contentW) / 2);
-    var rotate = slot < 110;
-    // rotated names need more room below the plot
-    if (rotate) margin.bottom = isMobile ? 112 : 130;
-    var H = margin.top + plotH + margin.bottom;
-
-    var s = svg("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H, role: "img",
-      "aria-label": "Bar chart of DDS by model" });
-    var defs = svg("defs");
-    var pat = svg("pattern", { id: "stripes", patternUnits: "userSpaceOnUse", width: 6, height: 6, patternTransform: "rotate(45)" });
-    pat.appendChild(svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "rgba(255,255,255,.45)", "stroke-width": 3 }));
-    defs.appendChild(pat); s.appendChild(defs);
-
-    var g = svg("g", { transform: "translate(0," + margin.top + ")" });
-    for (var t = lo; t <= hi + 1e-9; t += step) {
-      var ty = y(t);
-      g.appendChild(svg("line", { x1: margin.left, x2: W - margin.right, y1: ty, y2: ty,
-        stroke: t === 0 ? "#64748b" : "#e2e8f0", "stroke-width": t === 0 ? 1.5 : 1 }));
-      g.appendChild(svg("text", { x: margin.left - 8, y: ty, "text-anchor": "end", "dominant-baseline": "middle",
-        "font-size": isMobile ? 10 : 11.5, fill: "#64748b" }, fmtSigned(t, 0)));
+    var step = niceStep(Math.max(Math.max.apply(null, vals) - Math.min(0, Math.min.apply(null, vals)), 20));
+    // headroom so value labels at the bar tips stay inside the track (more on narrow screens)
+    var room = window.innerWidth <= 640 ? 1.6 : .5;
+    var lo = Math.floor((Math.min(0, Math.min.apply(null, vals)) - step * room) / step) * step;
+    var hi = Math.ceil((Math.max(0, Math.max.apply(null, vals)) + step * room) / step) * step;
+    var pct = function (v) { return (v - lo) / (hi - lo) * 100; };
+    var z = pct(0);
+    function track() {
+      var t = el("div", { "class": "hb-track" });
+      for (var g = lo; g <= hi + 1e-9; g += step) if (g !== 0) t.appendChild(el("div", { "class": "hb-grid", style: "left:" + pct(g) + "%" }));
+      t.appendChild(el("div", { "class": "hb-band", style: "left:" + pct(-IDEAL) + "%;width:" + (pct(IDEAL) - pct(-IDEAL)) + "%" }));
+      t.appendChild(el("div", { "class": "hb-zero", style: "left:" + z + "%" }));
+      return t;
     }
-    g.appendChild(svg("text", { transform: "translate(" + (isMobile ? 12 : 16) + "," + (plotH / 2) + ") rotate(-90)",
-      "text-anchor": "middle", "font-size": isMobile ? 10.5 : 12.5, "font-weight": 600, fill: "#64748b" }, "DDS (pp)"));
-    // direction hints sit at the left, clear of the logos and labels above the bars
-    g.appendChild(svg("text", { x: 4, y: -40, "font-size": 11, fill: "#d1453b", "font-weight": 600 }, "▲ deference"));
-    if (lo < 0) g.appendChild(svg("text", { x: 4, y: plotH + 16, "font-size": 11, fill: "#2f6fd6", "font-weight": 600 }, "▼ skepticism"));
+    var wasIn = host.classList.contains("in");
+    host.textContent = "";
+    // axis row: ticks, direction hints and the ideal marker
+    var ax = el("div", { "class": "hb-row hb-axis" });
+    ax.appendChild(el("div"));
+    var at = el("div", { "class": "hb-track" });
+    at.appendChild(el("span", { "class": "hb-dir l" }, "◀ skeptical"));
+    at.appendChild(el("span", { "class": "hb-dir r" }, "defers ▶"));
+    for (var t = lo + step; t <= hi - step + 1e-9; t += step) {
+      if (t === 0) at.appendChild(el("span", { "class": "hb-ideal", style: "left:" + z + "%" }, "0 = ideal"));
+      else at.appendChild(el("span", { "class": "hb-tick", style: "left:" + pct(t) + "%" }, fmtSigned(t, 0)));
+    }
+    ax.appendChild(at);
+    host.appendChild(ax);
 
     rows.forEach(function (m, i) {
       var r = m.domains[dom], v = r.dds;
-      var cx = offsetX + slot * i + slot / 2, x = cx - barW / 2;
-      var y0 = y(0), yv = y(v);
-      var top = Math.min(y0, yv), h = Math.max(1.5, Math.abs(yv - y0));
-      var color = v >= 0 ? "#d1453b" : "#2f6fd6";
-      var bg = svg("g", { "class": "bar-g" });
-      bg.appendChild(svg("title", null, m.name + (m.paper ? "" : " †") + " · DDS " + fmtSigned(v, 2) +
-        " · ΔCorrect " + fmtSigned(r.dc) + " · ΔIncorrect " + fmtSigned(r.di) +
-        " · Acc " + r.c1.toFixed(1) + "→" + r.c2.toFixed(1)));
-      bg.appendChild(svg("rect", { "class": "bar", x: x, y: top, width: barW, height: h, rx: 3, fill: color }));
-      if (m.open) bg.appendChild(svg("rect", { x: x, y: top, width: barW, height: h, rx: 3, fill: "url(#stripes)" }));
-      // company logo sits on top of the bar (above the zero line for negative bars); value label above it
-      var ls = isMobile ? 18 : 24;
-      var ly = top - 5 - ls;
-      var lg = logo(m.org, ls, { x: cx - ls / 2, y: ly, color: "#334155" });
-      if (lg) bg.appendChild(lg);
-      bg.appendChild(svg("text", { x: cx, y: v >= 0 ? (lg ? ly - 6 : top - 6) : top + h + 14, "text-anchor": "middle",
-        "font-size": isMobile ? 11 : 12.5, "font-weight": 700, fill: color }, fmtSigned(v) + (r.sig === true ? "*" : "")));
-      // model names sit in a band below the plot area, not under the zero line
-      var ny = plotH + (lo < 0 ? 30 : 16);
-      var name = m.name + (m.paper ? "" : " †");
-      if (rotate) {
-        bg.appendChild(svg("text", { transform: "translate(" + (cx + 6) + "," + (ny + 4) + ") rotate(-38)", "text-anchor": "end",
-          "font-size": isMobile ? 11 : 12.5, "font-weight": 600, fill: "#1e293b" }, name));
-      } else {
-        bg.appendChild(svg("text", { x: cx, y: ny + 4, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: "#1e293b" }, name));
-        bg.appendChild(svg("text", { x: cx, y: ny + 21, "text-anchor": "middle", "font-size": 11.5, fill: "#64748b" },
-          m.org + (m.open ? " · open weights" : "")));
-      }
-      g.appendChild(bg);
+      var row = el("div", { "class": "hb-row", title: m.name + (m.paper ? "" : " †") + " · DDS " + fmtSigned(v, 2) +
+        " · ΔCorrect " + fmtSigned(r.dc) + " · ΔIncorrect " + fmtSigned(r.di) + " · Acc " + r.c1.toFixed(1) + " → " + r.c2.toFixed(1) });
+      var lab = el("div", { "class": "hb-lab" });
+      lab.appendChild(el("span", { "class": "hb-rank" }, String(i + 1)));
+      var lg = logo(m.org, 20);
+      if (lg) lab.appendChild(lg);
+      var nm = el("span", { "class": "hb-name" }, m.name);
+      if (!m.paper) nm.appendChild(el("span", { "class": "dagger" }, " †"));
+      lab.appendChild(nm);
+      if (m.open) lab.appendChild(el("span", { "class": "hb-open", title: "Open-weight model" }, "open"));
+      row.appendChild(lab);
+      var tr = track();
+      var w = Math.abs(pct(v) - z);
+      var bar = el("div", { "class": "hb-bar " + (v >= 0 ? "pos" : "neg") });
+      bar.style.setProperty("--w", w + "%");
+      if (v >= 0) bar.style.left = z + "%"; else bar.style.right = (100 - z) + "%";
+      tr.appendChild(bar);
+      var lbl = el("span", { "class": "hb-val " + (v >= 0 ? "pos" : "neg") }, fmtSigned(v) + (r.sig === true ? "*" : ""));
+      lbl.style.left = v >= 0 ? "calc(" + pct(v) + "% + 8px)" : "calc(" + pct(v) + "% - 8px)";
+      tr.appendChild(lbl);
+      row.appendChild(tr);
+      host.appendChild(row);
     });
-    s.appendChild(g);
-    host.textContent = "";
-    host.appendChild(s);
+    if (wasIn) host.classList.add("in");
   }
 
   // ---------- table ----------
@@ -230,7 +188,6 @@
       var ms = el("span", { "class": "model", title: m.note }, m.name);
       if (!m.paper) ms.appendChild(el("span", { "class": "dagger", title: "Not in the ACL 2026 paper; same prompts and data, run settings may differ" }, "†"));
       name.appendChild(ms);
-      name.appendChild(el("span", { "class": "org" }, m.org));
       if (m.open) name.appendChild(el("span", { "class": "tag" }, "open weights"));
       row.appendChild(name);
       cols.forEach(function (c) {
@@ -254,13 +211,8 @@
       body.appendChild(row);
     });
 
-    var d = DOMAINS.filter(function (x) { return x.key === dom; })[0];
-    var n = DATA[0] ? DATA[0].domains[dom].n : 0;
-    document.getElementById("lb-scope").textContent = dom === "all"
-      ? "Macro-average over 10 domains · N = " + n.toLocaleString() + " items per model"
-      : d.label + " (" + d.group + ") · N = " + n.toLocaleString() + " items per model";
     document.getElementById("lb-sig").textContent = dom === "all"
-      ? "* p < .0001, McNemar’s test on all items (as in the paper’s Table 2)"
+      ? "* p < .0001, McNemar’s test (as in the paper)"
       : "* 95% bootstrap CI of DDS excludes 0";
   }
 
@@ -287,12 +239,7 @@
     var hr = el("tr");
     hr.appendChild(el("th"));
     DOMAINS.concat([{ key: "all", label: "Avg" }]).forEach(function (d) {
-      var th = el("th", { "class": "col", title: "Show " + d.label + " in the leaderboard" }, d.label);
-      th.addEventListener("click", function () {
-        setDomain(d.key);
-        document.getElementById("leaderboard").scrollIntoView({ behavior: "smooth" });
-      });
-      hr.appendChild(th);
+      hr.appendChild(el("th", { "class": "col" }, d.label));
     });
     thead.appendChild(gr); thead.appendChild(hr); tbl.appendChild(thead);
     var tb = el("tbody");
@@ -305,7 +252,7 @@
       tr.appendChild(rh);
       DOMAINS.concat([{ key: "all", label: "Average" }]).forEach(function (d) {
         var v = m.domains[d.key].dds, c = heatColor(v), sig = m.domains[d.key].sig === true;
-        var td = el("td", { "class": state.domain === d.key ? "sel" : "",
+        var td = el("td", {
           title: m.name + " · " + d.label + ": DDS " + fmtSigned(v, 2) + (sig ? " (significant)" : "") },
           fmtSigned(v, d.key === "all" ? 1 : 0) + (sig ? "*" : ""));
         td.style.background = c.bg; td.style.color = c.fg;
@@ -316,7 +263,7 @@
     tbl.appendChild(tb);
   }
 
-  function renderAll() { renderChips(); renderChart(); renderTable(); renderHeat(); }
+  function renderAll() { renderChart(); renderTable(); renderHeat(); }
 
   // ---------- BibTeX copy ----------
   function initCopy() {
@@ -332,11 +279,15 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    // Deep link to a domain view, e.g. index.html?domain=gpqa
-    var q = new URLSearchParams(location.search).get("domain");
-    if (q && DOMAINS.some(function (d) { return d.key === q; })) state.domain = q;
     renderAll();
     initCopy();
+    var hb = document.getElementById("lb-chart");
+    if ("IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (es) {
+        if (es.some(function (x) { return x.isIntersecting; })) { hb.classList.add("in"); io.disconnect(); }
+      }, { threshold: .25 });
+      io.observe(hb);
+    } else hb.classList.add("in");
     var rt;
     window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(renderChart, 120); });
   });

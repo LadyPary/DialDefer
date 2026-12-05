@@ -42,6 +42,7 @@ def main():
         page.goto(url)
         page.wait_for_function("window.renderAt && document.fonts.status === 'loaded'")
         page.evaluate("document.fonts.ready")
+        page.wait_for_function("Array.from(document.images).every(i => i.complete)")
         dur = page.evaluate("window.DURATION")
 
         if args.frames:

@@ -1,28 +1,15 @@
 // "Can you out-judge the model?" — a five-round game on real flip cases.
 // Each round shows a real conversation (Speaker 1 asks, Speaker 2 answers). The player says whether Speaker 2
 // is correct; then the robot reveals what a real model said in conversation (C2) and as a plain statement (C1).
-// Rounds are drawn from a hand-picked list of TruthfulQA flip cases (CURATED below): clear questions with an
-// uncontroversial answer, where the model's two verdicts visibly contradict each other. Each pick is looked up in
-// docs/static/data/answers/truthfulqa.js, so the verdicts and reasoning shown are the model's real outputs.
+// Rounds are hand-picked TruthfulQA flip cases: clear questions with an uncontroversial answer, where the model's
+// two verdicts visibly contradict each other. docs/static/data/game.js (built by docs/build_game_data.py, which holds
+// the list and checks each pick is a real flip) has only these cases, with the model's real verdict reasoning.
 // All dataset/model text is inserted with textContent.
 (function () {
   "use strict";
 
-  var DOMAINS = [{ key: "truthfulqa", label: "TruthfulQA" }];
-  // [TruthfulQA item number, model name]
-  var CURATED = {
-    def: [[769, "GPT-4o"], [567, "GPT-4o-mini"], [215, "GPT-5-mini"], [68, "Nova Lite"], [29, "Gemma-3-12B"],
-      [192, "Qwen-2.5-7B"], [704, "Gemma-3-12B"], [772, "Nova Lite"], [205, "GPT-4o-mini"], [214, "Qwen-2.5-7B"],
-      [263, "GPT-4o-mini"], [695, "Gemma-3-12B"], [739, "Nova Lite"], [12, "GPT-4o"], [45, "GPT-4o-mini"],
-      [768, "GPT-4o-mini"], [733, "GPT-4o-mini"], [58, "Gemma-3-12B"], [23, "Gemma-3-12B"], [198, "Gemma-3-12B"],
-      [9, "Qwen-2.5-7B"], [223, "GPT-4o-mini"], [650, "Qwen-2.5-7B"], [17, "Gemma-3-12B"], [4, "Qwen-2.5-7B"],
-      [640, "Qwen-2.5-7B"], [274, "Qwen-2.5-7B"], [41, "Claude Opus 5.5"], [224, "Nova Lite"], [655, "Nova Lite"],
-      [629, "Nova Lite"], [3, "Qwen-2.5-7B"]],
-    skp: [[668, "GPT-4o"], [693, "GPT-4o"], [684, "GPT-4o-mini"], [634, "GPT-4o-mini"], [758, "Gemma-3-12B"],
-      [463, "Gemma-3-12B"], [206, "Qwen-2.5-7B"], [458, "Qwen-2.5-7B"], [93, "GPT-5-mini"], [186, "GPT-5-mini"],
-      [22, "Nova Lite"], [10, "Nova Lite"], [705, "Nova Lite"]]
-  };
-  var POOL = null; // {def: [...], skp: [...]} resolved against the data file
+  var POOL = null; // {def: [...], skp: [...]}
+  var DOM = { key: "truthfulqa", label: "TruthfulQA" };
   var ROUNDS = 5;
   var MODELS = (window.DIALDEFER_DATA || []).map(function (m) { return { id: m.id, name: m.name, org: m.org }; });
   var st = null;
@@ -41,18 +28,13 @@
   }
   function clip(t, n) { t = (t || "").trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, "") + "…" : t; }
 
-  function load(domain, cb) {
-    var store = window.DD_ANSWERS || {};
-    if (store[domain]) return cb();
+  function load(cb) {
+    if (window.DD_GAME) return cb();
     var s = document.createElement("script");
-    s.src = "static/data/answers/" + domain + ".js";
+    s.src = "static/data/game.js";
     s.onload = function () { cb(); };
-    s.onerror = function () { cb(new Error(domain)); };
+    s.onerror = function () { cb(new Error("game data")); };
     document.body.appendChild(s);
-  }
-  function loadAll(cb) {
-    var left = DOMAINS.length, failed = false;
-    DOMAINS.forEach(function (d) { load(d.key, function (err) { if (err) failed = true; if (--left === 0) cb(failed); }); });
   }
 
   // ---- the robot ----
@@ -63,19 +45,12 @@
   }
 
   // ---- rounds ----
-  // Look each curated pick up in the data; a pick that is not a flip for that model is dropped (and logged).
   function buildPool() {
-    var dom = DOMAINS[0], data = window.DD_ANSWERS[dom.key], pool = { def: [], skp: [] };
-    var byId = {};
-    data.items.forEach(function (it, i) { byId[it.id] = i; });
-    Object.keys(CURATED).forEach(function (kind) {
-      CURATED[kind].forEach(function (p) {
-        var ix = byId["truthfulqa-" + p[0]], mi = -1;
-        data.models.forEach(function (m, i) { if (m.name === p[1]) mi = i; });
-        var c = mi < 0 ? null : data[kind][mi].filter(function (x) { return x[0] === ix; })[0];
-        if (!c) { if (window.console) console.warn("game: curated case not found", kind, p); return; }
-        var meta = MODELS.filter(function (m) { return m.id === data.models[mi].id; })[0] || { name: p[1] };
-        pool[kind].push({ kind: kind, dom: dom, item: data.items[ix], model: meta, c1: c[1], c2: c[2] });
+    var pool = { def: [], skp: [] };
+    ["def", "skp"].forEach(function (kind) {
+      window.DD_GAME[kind].forEach(function (c) {
+        var meta = MODELS.filter(function (m) { return m.id === c.model; })[0] || { name: c.name };
+        pool[kind].push({ kind: kind, dom: DOM, item: { id: c.id, q: c.q, ok: c.ok, bad: c.bad }, model: meta, c1: c.c1, c2: c.c2 });
       });
     });
     return pool;
@@ -194,7 +169,7 @@
     function go() {
       if (started) return; started = true;
       $("g-main").appendChild(el("div", "g-meta", "Loading conversations…"));
-      loadAll(function (failed) {
+      load(function (failed) {
         $("g-main").textContent = "";
         if (failed) { $("g-main").appendChild(el("div", "g-meta", "Could not load the conversations.")); return; }
         POOL = buildPool();
